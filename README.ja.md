@@ -1,8 +1,12 @@
-# XeBridge Testing — 実機診断協力募集
+# XeBridge Testing — 0.5.0-dev 実機診断協力募集
 
 Intel Iris Xe向けmacOSドライバーの研究プロジェクトです。現在は読み取り中心の診断段階で、GPUアクセラレーションを実現したものではありません。
 
 対象は第11世代Intel Tiger Lake（物理PCI ID 8086:9A49）、特にSurface Pro 8 / Pro 7+。既存のmacOS 15 / 26（Intel版）またはLinux環境を使います。検証だけのためにOSを入れ直す必要はありません。
+
+## 0.5の変更点
+
+Linuxでは `./build/xebridge-diag --linux-drm > drm.json` でドライバー名、電源状態、取得可能なDRMノード数を確認できます。macOSでは任意の `--graphics-path` で既存のグラフィックス構成を調べられます。
 
 ## 初回テスト
 
@@ -14,4 +18,4 @@ macOSでは `umask 077; ./build/xebridge-diag > baseline.json`、Linuxでは `um
 
 GitHubのHardware baselineフォームで、機種名、物理PCI ID、OS、既存グラフィックス構成と、確認済みJSONのみを報告してください。EFIや生ログ、個人情報は不要です。公開に同意する情報だけを共有してください。
 
-コードの大部分はCodex / ChatGPTによるAI開発です。専門家の独立監査、XeBridgeによる実GPU描画、120 Hz表示は未確認です。今回のソース限定版はLinux x86_64（GCC 14.2.0）でビルド・C単体テスト5種・CLIテストに合格しました。分離版のmacOSビルドは未確認です。ライセンスはPolyForm Noncommercial 1.0.0です。
+コードの大部分はCodex / ChatGPTによるAI開発です。専門家の独立監査、XeBridgeによる実GPU描画、120 Hz表示は未確認です。M2 ProのmacOS 26.7.3でarm64版とRosetta上のx86_64版が `make test` に合格しました。QEMUのx86_64 LinuxゲストでC単体テスト5件とバージョン表示、仮想PCIデバイスのPCI・DRM情報取得を確認しました。ライセンスはPolyForm Noncommercial 1.0.0です。

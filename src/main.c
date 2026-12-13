@@ -3,6 +3,7 @@
 #include "display_diagnostics.h"
 #include "power_sample.h"
 #include "pci_diagnostics.h"
+#include "linux_drm.h"
 
 #include <signal.h>
 #include <string.h>
@@ -13,8 +14,10 @@ static void usage(FILE *out)
     fputs("Usage: xebridge-diag [--log FILE] [--panic FILE] [--metal] [--metal-compute]\n"
           "       xebridge-diag --summarize [--log FILE] [--panic FILE]\n"
           "       xebridge-diag --pci-config FILE | --pci-preflight\n"
+          "       xebridge-diag --linux-drm | --drm-snapshot PCI_DIRECTORY\n"
           "       xebridge-diag --edid FILE [--dpcd FILE]\n"
           "       xebridge-diag --power-sample SECONDS (Linux, 1–15)\n"
+          "       xebridge-diag --graphics-path (macOS, no command buffers)\n"
           "       xebridge-diag --verify-gpu (macOS, opt-in Metal draw and compute)\n"
           "       xebridge-diag --help | --version\n"
           "Report is written to stdout. Log content and paths are omitted. No network access.\n"
@@ -49,6 +52,17 @@ int main(int argc, char **argv)
         return 1;
     }
     alarm(30);
+    if (argc == 2 && !strcmp(argv[1], "--linux-drm")) {
+        return xe_linux_drm(NULL);
+    }
+    if (argc == 3 && !strcmp(argv[1], "--drm-snapshot")) {
+        return xe_linux_drm(argv[2]);
+    }
+#ifdef __APPLE__
+    if (argc == 2 && !strcmp(argv[1], "--graphics-path")) {
+        return xe_graphics_path();
+    }
+#endif
 
     if (argc == 2 && !strcmp(argv[1], "--pci-preflight")) {
         return xe_run_pci_preflight(NULL);

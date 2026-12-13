@@ -15,7 +15,7 @@ def run(binary, *arguments, expected=0):
 
 
 def main(binary):
-    assert "0.3.0-dev" in run(binary, "--version")
+    assert "0.5.0-dev" in run(binary, "--version")
     run(binary, "--summarize", "--metal", expected=2)
     run(binary, "--summarize", "--metal-compute", expected=2)
     run(binary, "--verify-gpu", "--metal", expected=2)
@@ -99,6 +99,45 @@ def main(binary):
             report = json.loads(run(binary, "--pci-preflight"))
             assert report["source"] == "macos_iokit"
             assert report["status"] in ("not_attached", "collected")
+            path = json.loads(run(binary, "--graphics-path"))
+            assert path["submitted"] is False and "registryID" not in path
+            if path["display_routes"] != "unavailable":
+                assert path["resolved_displays"] <= path["active_displays"]
+            if path["metal"] != "unique_pci_match":
+                assert "target_displays" not in path
+            if path["metal"] != "unique_pci_match" or not path["accelerator_in_path"]:
+                assert path["texture"] == "skipped"
+
+        drm = base / "private-pci-path"
+        drm.mkdir()
+        for name, value in {"vendor": "0x8086", "device": "0x9a49", "class": "0x030000",
+                            "drm/renderD128/dev": "226:128", "drm/card0/dev": "226:0",
+                            "msi_irqs/44": "msi", "power/runtime_status": "suspended"}.items():
+            (drm / name).parent.mkdir(exist_ok=True, parents=True)
+            (drm / name).write_text(value + "\n")
+        (drm / "driver").symlink_to("/private-pci-path/i915")
+        (drm / "iommu_group").symlink_to("/private-pci-path/99")
+        os.mkfifo(drm / "config")
+        os.mkfifo(drm / "resource0")
+        def snapshot():
+            output = run(binary, "--drm-snapshot", str(drm))
+            assert "private-pci-path" not in output and "226:" not in output and "44" not in output
+            return json.loads(output)
+        assert snapshot() == dict(schema_version=1, report_type="linux_drm", source="snapshot",
+                                  status="collected", driver="i915", runtime_pm="suspended",
+                                  iommu_group_link=True, primary_nodes=1, render_nodes=1, msi_vectors=1)
+        (drm / "drm/renderD128/dev").write_text("226:129\n")
+        (drm / "power/runtime_status").write_text("active\x00private-pci-path")
+        assert snapshot()["render_nodes"] == 0 and snapshot()["runtime_pm"] == "unknown"
+        (drm / "driver").unlink()
+        (drm / "driver").symlink_to("private-pci-path")
+        assert snapshot()["driver"] == "other"
+        (drm / "vendor").unlink()
+        (drm / "vendor").symlink_to("device")
+        assert json.loads(run(binary, "--drm-snapshot", str(drm), expected=1))["status"] == "invalid_snapshot"
+        run(binary, "--drm-snapshot", str(drm / "driver"), expected=1)
+        if sys.platform == "darwin":
+            assert json.loads(run(binary, "--linux-drm", expected=1))["status"] == "unsupported_platform"
 
         edid = base / "panel-with-private-name"
         data = bytearray(128)
@@ -119,6 +158,17 @@ def main(binary):
         assert (mode["width"], mode["height"], mode["refresh_millihz"]) == (1920, 1080, 120000)
         assert mode["within_sink_payload_ceiling"] is True
         assert "PRIVATE!" not in output and str(edid) not in output
+        assert "link_snapshot" not in report
+        capture = capability + bytes(0x205 - len(capability))
+        capture[0x100:0x102] = bytes([10, 2])
+        capture[0x202:0x205] = bytes([0x77, 0, 1])
+        dpcd.write_bytes(capture)
+        report = json.loads(run(binary, "--edid", str(edid), "--dpcd", str(dpcd)))
+        assert report["link_snapshot"] == "locked" and report["link_payload_kbps"] == 4320000
+        capture[0x202] = 0x17
+        dpcd.write_bytes(capture)
+        report = json.loads(run(binary, "--edid", str(edid), "--dpcd", str(dpcd)))
+        assert report["link_snapshot"] == "unconfirmed" and "link_lanes" not in report
         capability[1] = 10
         dpcd.write_bytes(capability)
         report = json.loads(run(binary, "--edid", str(edid), "--dpcd", str(dpcd)))

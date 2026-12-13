@@ -12,7 +12,7 @@
 #define XE_MAX_GPUS 32
 #define XE_MAX_DISPLAYS 32
 #define XE_LOG_LIMIT (1024u * 1024u)
-#define XE_VERSION "0.3.0-dev"
+#define XE_VERSION "0.5.0-dev"
 
 typedef struct {
     uint16_t vendor, device;
@@ -51,6 +51,7 @@ XeLog xe_scan_log(const char *path);
 void xe_write_report(FILE *out, const XeReport *report);
 
 #ifdef __APPLE__
+int xe_graphics_path(void);
 void xe_collect_mac(XeReport *report, bool run_metal, bool run_compute);
 #endif
 #endif

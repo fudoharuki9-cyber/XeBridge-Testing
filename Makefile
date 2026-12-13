@@ -7,14 +7,14 @@ WARN := -Wall -Wextra -Werror
 HOST_OS := $(shell uname -s)
 TARGET_ARCH ?= x86_64
 BUILD := build
-SOURCES := src/main.c src/power_sample.c src/display_diagnostics.c driver/display_caps.c src/report.c src/pci_diagnostics.c driver/tgl_preflight.c driver/tgl_snapshot.c
+SOURCES := src/main.c src/linux_drm.c driver/edp_aux.c src/power_sample.c src/display_diagnostics.c driver/display_caps.c src/report.c src/pci_diagnostics.c driver/tgl_preflight.c driver/tgl_snapshot.c
 HEADERS := $(wildcard src/*.h driver/*.h)
 
 ifeq ($(HOST_OS),Darwin)
 CPPFLAGS += -D_DARWIN_C_SOURCE
 ARCH := -arch $(TARGET_ARCH) -mmacosx-version-min=15.0
 MAC_OBJECT := $(BUILD)/macos.o
-FRAMEWORKS := -framework CoreGraphics -framework Metal -framework Foundation -framework IOKit
+FRAMEWORKS := -framework CoreGraphics -framework Metal -framework IOSurface -framework Foundation -framework IOKit
 endif
 
 .PHONY: all test clean

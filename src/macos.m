@@ -5,6 +5,7 @@
 #import <Foundation/Foundation.h>
 #import <IOKit/IOKitLib.h>
 #import <Metal/Metal.h>
+#import <IOSurface/IOSurface.h>
 #import <dispatch/dispatch.h>
 
 #include <string.h>
@@ -139,14 +140,17 @@ static void collect_displays(XeReport *report)
     report->display_status = partial ? "partial" : "collected";
 }
 
-static bool metal_device_matches(id<MTLDevice> device)
+static bool metal_device_matches(id<MTLDevice> device, bool *accelerator)
 {
+    *accelerator = false;
     if (device.registryID == 0) {
         return false;
     }
     io_registry_entry_t entry = IOServiceGetMatchingService(
         kIOMainPortDefault, IORegistryEntryIDMatching(device.registryID));
     while (entry != IO_OBJECT_NULL) {
+        *accelerator |= IOObjectConformsTo(entry, "IOAccelerator") ||
+                        IOObjectConformsTo(entry, "IOAccelerator2");
         if (IOObjectConformsTo(entry, "IOPCIDevice")) {
             XeGPU gpu = {0};
             uint32_t code;
@@ -323,20 +327,94 @@ static const char *compute_values(id<MTLDevice> device)
     return "values_verified";
 }
 
-static void test_metal(XeReport *report, bool run_draw, bool run_compute)
+static id<MTLDevice> select_target(const char **status, bool *accelerator)
 {
     id<MTLDevice> match = nil;
-    const char *unavailable = "no_matching_metal_device";
+    *status = "no_matching_metal_device";
+    *accelerator = false;
     for (id<MTLDevice> device in MTLCopyAllDevices()) {
-        if (metal_device_matches(device)) {
+        bool path;
+        if (metal_device_matches(device, &path)) {
             if (match) {
-                unavailable = "ambiguous_target";
-                match = nil;
-                break;
+                *status = "ambiguous_target";
+                *accelerator = false;
+                return nil;
             }
             match = device;
+            *status = "unique_pci_match";
+            *accelerator = path;
         }
     }
+    return match;
+}
+
+// CoreGraphics reports the display's current Metal device. This is a routing
+// observation only. No drawable is obtained and no content is presented.
+static void report_routes(id<MTLDevice> target)
+{
+    CGDirectDisplayID displays[XE_MAX_DISPLAYS + 1];
+    uint32_t count = 0, resolved = 0, matches = 0, builtins = 0;
+    if (CGGetActiveDisplayList(XE_MAX_DISPLAYS + 1, displays, &count) != kCGErrorSuccess ||
+        count > XE_MAX_DISPLAYS) {
+        fputs(",\"display_routes\":\"unavailable\"", stdout);
+        return;
+    }
+    for (uint32_t i = 0; i < count; i++) {
+        id<MTLDevice> device = CGDirectDisplayCopyCurrentMetalDevice(displays[i]);
+        if (!device.registryID) continue;
+        resolved++;
+        if (target && device.registryID == target.registryID) {
+            matches++;
+            if (CGDisplayIsBuiltin(displays[i])) builtins++;
+        }
+    }
+    printf(",\"display_routes\":\"%s\",\"active_displays\":%u,\"resolved_displays\":%u",
+           count == resolved ? "collected" : "partial", count, resolved);
+    if (target) {
+        printf(",\"target_displays\":%u,\"target_builtin_displays\":%u", matches, builtins);
+    }
+}
+
+int xe_graphics_path(void)
+{
+    @autoreleasepool {
+        const char *status;
+        bool accelerator;
+        id<MTLDevice> target = select_target(&status, &accelerator);
+        NSDictionary *properties = @{
+            (id)kIOSurfaceWidth: @64, (id)kIOSurfaceHeight: @4,
+            (id)kIOSurfaceBytesPerElement: @4, (id)kIOSurfaceBytesPerRow: @256,
+            (id)kIOSurfacePixelFormat: @(0x42475241u) // BGRA
+        };
+        IOSurfaceRef surface = IOSurfaceCreate((__bridge CFDictionaryRef)properties);
+        bool layout = surface && IOSurfaceGetWidth(surface) == 64 && IOSurfaceGetHeight(surface) == 4 &&
+                      IOSurfaceGetBytesPerRow(surface) == 256 && IOSurfaceGetAllocSize(surface) >= 1024;
+        const char *result = "skipped";
+        if (layout && target && accelerator) {
+            MTLTextureDescriptor *desc = [MTLTextureDescriptor
+                texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm width:64 height:4 mipmapped:NO];
+            desc.storageMode = target.hasUnifiedMemory ? MTLStorageModeShared : MTLStorageModeManaged;
+            desc.usage = MTLTextureUsageShaderRead;
+            id<MTLTexture> texture = [target newTextureWithDescriptor:desc iosurface:surface plane:0];
+            result = texture && texture.iosurface == surface && texture.iosurfacePlane == 0 &&
+                     texture.width == 64 && texture.height == 4 ? "imported" : "import_failed";
+        }
+        if (surface) CFRelease(surface);
+        printf("{\"schema_version\":1,\"report_type\":\"graphics_path\",\"metal\":\"%s\","
+               "\"accelerator_in_path\":%s,\"surface_layout\":%s,\"texture\":\"%s\","
+               "\"submitted\":false", status, accelerator ? "true" : "false",
+               layout ? "true" : "false", result);
+        report_routes(target);
+        puts("}");
+        return fflush(stdout) == EOF || ferror(stdout) ? 1 : 0;
+    }
+}
+
+static void test_metal(XeReport *report, bool run_draw, bool run_compute)
+{
+    const char *unavailable;
+    bool accelerator;
+    id<MTLDevice> match = select_target(&unavailable, &accelerator);
     if (run_draw) {
         report->metal_status = match ? draw_pixels(match) : unavailable;
     }

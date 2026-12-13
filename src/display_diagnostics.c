@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "display_diagnostics.h"
-#include "display_caps.h"
+#include "edp_aux.h"
 
 #include <fcntl.h>
 #include <inttypes.h>
@@ -43,12 +43,15 @@ int xe_run_display_report(const char *edid_path, const char *dpcd_path)
     const char *status = has_edid ? (timings.partial ? "partial" : "parsed")
                                  : read_edid ? "invalid_edid" : "edid_unavailable";
 
-    uint8_t dpcd[XE_DPCD_CAP_BYTES];
+    uint8_t dpcd[XE_DPCD_LINK_BYTES];
     XeDpCaps caps;
     bool read_dpcd = dpcd_path && read_capture(dpcd_path, dpcd, sizeof(dpcd), &size);
     bool has_caps = read_dpcd && xe_dp_caps(dpcd, size, &caps);
     const char *dp_status = has_caps ? "parsed" : read_dpcd ? "invalid_or_unsupported"
                                            : dpcd_path ? "unavailable" : "not_provided";
+    XeDpCaps link;
+    bool full = has_caps && size == sizeof(dpcd);
+    bool locked = full && xe_dpcd_link(dpcd, size, &link);
     uint64_t payload = has_caps ? xe_dp_payload_kbps(&caps) : 0;
 
     printf("{\"schema_version\":1,\"report_type\":\"display_timing_preflight\","
@@ -61,6 +64,13 @@ int xe_run_display_report(const char *edid_path, const char *dpcd_path)
     if (has_caps) {
         printf(",\"dp_lanes\":%u,\"dp_max_lane_rate_kbps\":%" PRIu32 ",\"dp_payload_kbps\":%" PRIu64,
                (unsigned)caps.lane_count, caps.max_lane_rate_kbps, payload);
+    }
+    if (full) {
+        printf(",\"link_snapshot\":\"%s\"", locked ? "locked" : "unconfirmed");
+    }
+    if (locked) {
+        printf(",\"link_lanes\":%u,\"link_lane_rate_kbps\":%" PRIu32 ",\"link_payload_kbps\":%" PRIu64,
+               (unsigned)link.lane_count, link.max_lane_rate_kbps, xe_dp_payload_kbps(&link));
     }
     fputs(",\"modes\":[", stdout);
     for (size_t i = 0; has_edid && i < timings.count; i++) {

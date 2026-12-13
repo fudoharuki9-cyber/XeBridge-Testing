@@ -18,7 +18,7 @@ I'm looking for experienced volunteers who already own a Surface Pro 8, Surface 
 
 The first round is strictly user-space diagnostics built from the published source. No new kext, EFI changes, SIP changes, admin access or reboot. No automatic upload. Please submit only reviewed, non-sensitive JSON and basic model/OS information through the Hardware baseline issue form.
 
-The source-only kit passes Linux x86_64 build and CLI/unit tests. Its macOS build has not yet been independently repeated. Native GPU acceleration, 120 Hz and Metal integration are NOT working or verified by this project. Please do not buy hardware or change a working setup just to participate. Source review and constructive criticism are especially welcome. Thank you!
+The 0.5.0-dev kit passed local macOS tests on Apple Silicon and under Rosetta. Five C tests passed in a Linux x86_64 VM. Native GPU acceleration, 120 Hz and Metal integration are NOT working or verified by this project. Please do not buy hardware or change a working setup just to participate. Source review and constructive criticism are especially welcome. Thank you!
 
 ## Where to post
 
