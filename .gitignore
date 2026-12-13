@@ -1,0 +1,5 @@
+/build/
+/*.json
+__pycache__/
+*.log
+*.ips
